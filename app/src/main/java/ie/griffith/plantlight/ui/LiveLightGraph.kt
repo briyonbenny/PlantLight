@@ -31,15 +31,7 @@ import kotlin.math.log10
 /** How many readings the graph keeps (one is added about every half second). */
 const val MAX_GRAPH_POINTS = 120
 
-/**
- * A simple live line graph of the light readings, drawn with Canvas (Lecture 6).
- *
- * - The background has three coloured bands for Low, Medium and Bright,
- *   so you can see which zone the light is in.
- * - The Y axis grows if the light goes above 2,000 lux.
- * - The Y axis uses a log scale, so low indoor readings (10-200 lux) are
- *   still clearly visible instead of hugging the bottom of the graph.
- */
+/** Live line graph of the light readings, drawn on a Canvas. */
 @Composable
 fun LiveLightGraph(points: List<Float>, modifier: Modifier = Modifier) {
     val textMeasurer = rememberTextMeasurer()
@@ -52,12 +44,11 @@ fun LiveLightGraph(points: List<Float>, modifier: Modifier = Modifier) {
 
         // Top of the graph: 2,000 lux, or higher if a reading goes above it.
         val topLux = maxOf(LightClassifier.GAUGE_MAX_LUX, (points.maxOrNull() ?: 0f) * 1.1f)
-        // Log scale: 0 lux at the bottom, topLux at the top.
+        // Log scale so low indoor readings (10-200 lux) stay visible; 0 lux is at the bottom.
         val logTop = log10(topLux + 1f)
         fun yFor(lux: Float): Float =
             h - (log10(lux.coerceAtLeast(0f) + 1f) / logTop) * h
 
-        // Coloured bands: Low (bottom), Medium, Bright (top).
         val lowTop = yFor(LightClassifier.LOW_MAX_LUX)
         val mediumTop = yFor(LightClassifier.MEDIUM_MAX_LUX)
         drawRect(
@@ -88,10 +79,8 @@ fun LiveLightGraph(points: List<Float>, modifier: Modifier = Modifier) {
             topLeft = Offset(6.dp.toPx(), h - 20.dp.toPx()), style = labelStyle
         )
 
-        // A line needs at least two readings.
         if (points.size < 2) return@Canvas
 
-        // The line: oldest reading on the left, newest on the right.
         val stepX = w / (MAX_GRAPH_POINTS - 1)
         val startX = w - stepX * (points.size - 1)
         val path = Path()

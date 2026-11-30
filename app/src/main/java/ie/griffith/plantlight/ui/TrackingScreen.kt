@@ -48,7 +48,6 @@ import ie.griffith.plantlight.ui.theme.TextMain
 import ie.griffith.plantlight.ui.theme.TextMuted
 import ie.griffith.plantlight.ui.theme.levelColor
 
-/** Values shown on the Track light screen. */
 data class TrackingUi(
     val title: String = "",
     val noSensor: Boolean = false,
@@ -67,10 +66,7 @@ data class TrackingUi(
     val startEnabled: Boolean = true
 )
 
-/**
- * The Track light layout. State comes in as [ui], events go out as lambdas
- * (state flows down, events flow up, Lecture 5).
- */
+/** The Track light layout: state comes in as [ui], events go out as lambdas. */
 @Composable
 fun TrackingScreen(
     ui: TrackingUi,
@@ -80,7 +76,6 @@ fun TrackingScreen(
     onSaveAndLeave: () -> Unit,
     onDiscardAndLeave: () -> Unit
 ) {
-    // remember + mutableStateOf, read with .value, as in Lecture 5.
     val showLeaveDialog = remember { mutableStateOf(false) }
 
     // While tracking, back asks "save or discard?" instead of leaving.

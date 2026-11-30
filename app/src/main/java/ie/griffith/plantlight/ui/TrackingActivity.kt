@@ -40,27 +40,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Live light tracking for one saved spot.
- *
- * The layout is Jetpack Compose (TrackingScreen.kt, LiveLightGraph.kt), same
- * structure as class: ComponentActivity + setContent { PlantLightTheme { Screen } }.
- *
- * How the sensor data is used:
- *  1. The light sensor sends lux values to onSensorChanged (we keep the latest one).
- *  2. Every half second a "tick" takes that value: it is added to the live graph,
- *     and (while tracking) to the session recorder for min / average / max.
- *  3. The 3-second average decides the live light level, which is compared with
- *     what the spot's best-suited plant needs ("Good" / "Too dark" / "Too bright").
- *  4. When the user stops, the session and its readings are saved in Room and the
- *     spot's light level is updated, so its plant suggestions change automatically.
- */
+/** Live tracking for one saved spot: samples the light sensor every 500 ms and saves the session to Room on Stop. */
 class TrackingActivity : ComponentActivity(), SensorEventListener {
 
     private lateinit var app: PlantLightApp
     private val viewModel: TrackingViewModel by viewModels()
 
-    // Everything the screen shows. Changing it redraws TrackingScreen.
     private val uiState = mutableStateOf(TrackingUi())
     private val snackbarHostState = SnackbarHostState()
 
@@ -89,7 +74,6 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
         )
         app = application as PlantLightApp
 
-        // The spot ID comes from Spot Details through an explicit Intent.
         spotId = intent.getLongExtra(PlantLightIntents.EXTRA_SPOT_ID, -1L)
         if (spotId <= 0L) {
             Toast.makeText(this, R.string.error_missing_spot, Toast.LENGTH_SHORT).show()
@@ -138,7 +122,6 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
         }
 
         lifecycleScope.launch {
-            // Load the spot and the plant it is best suited for.
             val loaded = app.database.spotDao().getById(spotId)
             if (loaded == null) {
                 // The spot was deleted or the ID is wrong: tell the user and leave.
@@ -156,7 +139,6 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
             app.settings.units.collect { unit = it; updateStats() }
         }
 
-        // Sample the latest reading every 500 ms, but only while the screen is visible.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
@@ -183,7 +165,6 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || event.sensor.type != Sensor.TYPE_LIGHT) return
         val lux = event.values[0]
-        // Just remember the newest value; tick() uses it every 500 ms.
         latestLux = lux
     }
 
@@ -191,13 +172,9 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
         // Not needed for the light sensor.
     }
 
-    /**
-     * Called every 500 ms. The light sensor only reports when the value changes,
-     * so sampling on a timer gives evenly spaced points for the graph and stats.
-     */
+    /** Runs every 500 ms. The sensor only reports on change, so a timer gives evenly spaced points. */
     private fun tick() {
         val lux = latestLux ?: return
-        // The ViewModel keeps the points, so the graph survives a rotation.
         viewModel.graphPoints.addLast(lux)
         while (viewModel.graphPoints.size > MAX_GRAPH_POINTS) viewModel.graphPoints.removeFirst()
         uiState.value = uiState.value.copy(points = viewModel.graphPoints.toList())
@@ -206,11 +183,9 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
             viewModel.recorder.add(lux)
             updateStats()
         }
-        // 3-second average decides the live level (smooths flicker).
         showLive(averager.add(lux))
     }
 
-    /** Shows the live level and compares it with the target plant's needs. */
     private fun showLive(averageLux: Float) {
         val level = LightClassifier.classify(averageLux)
         val status = targetPlant?.let { plant ->
@@ -244,13 +219,8 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
         updateStats()
     }
 
-    /**
-     * Saves the session summary + one reading per second, then updates the spot.
-     * The recorder is only cleared after the save has worked. If it fails, the
-     * readings are kept and the user can tap Stop and save again.
-     */
+    /** Saves the session and its readings to Room, then updates the spot's light level. */
     private fun stopAndSave(finishAfter: Boolean = false) {
-        // Ignore a second tap while the first save is still running.
         if (saving) return
         val recorder = viewModel.recorder
         val currentSpot = spot
@@ -277,8 +247,6 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
             lightLevel = level.storageKey
         )
         val samples = recorder.savedSamples.toList()
-        // The spot now uses the tracked average, so Spot Details shows
-        // new plant suggestions automatically (Room Flow).
         val updated = currentSpot.copy(
             averageLux = average,
             lightLevel = level.storageKey,
@@ -303,7 +271,6 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Keep the readings so the user can try again.
                 Log.e("TrackingActivity", "Saving the session failed", e)
                 showMessage(R.string.track_save_failed)
                 return@launch
@@ -323,6 +290,7 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
                 R.string.track_saved, SettingsRepository.format(average, unit), level.label
             )
             if (finishAfter) {
+                // Toast, not Snackbar: the screen closes right away, so a Snackbar would vanish.
                 Toast.makeText(this@TrackingActivity, message, Toast.LENGTH_LONG).show()
                 finish()
             } else {
@@ -331,7 +299,6 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
         }
     }
 
-    /** Throws the session away (the Discard button in the back dialog) and leaves. */
     private fun discardAndLeave() {
         viewModel.isTracking = false
         viewModel.recorder.reset()
@@ -347,7 +314,6 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
     private fun updateButton() {
         val tracking = viewModel.isTracking
         uiState.value = uiState.value.copy(tracking = tracking)
-        // Keep the screen on while tracking so the session is not interrupted.
         if (tracking) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
