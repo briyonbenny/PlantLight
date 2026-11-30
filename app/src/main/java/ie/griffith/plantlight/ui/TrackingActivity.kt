@@ -6,50 +6,20 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.room.withTransaction
 import ie.griffith.plantlight.PlantLightApp
 import ie.griffith.plantlight.PlantLightIntents
 import ie.griffith.plantlight.R
@@ -61,41 +31,36 @@ import ie.griffith.plantlight.data.LuxAverager
 import ie.griffith.plantlight.data.Plant
 import ie.griffith.plantlight.data.PlantAdvice
 import ie.griffith.plantlight.data.PlantCatalog
-import ie.griffith.plantlight.data.namesFor
 import ie.griffith.plantlight.data.SettingsRepository
 import ie.griffith.plantlight.data.Spot
 import ie.griffith.plantlight.data.TrackingSession
-import ie.griffith.plantlight.ui.theme.CardStroke
-import ie.griffith.plantlight.ui.theme.Forest
-import ie.griffith.plantlight.ui.theme.ForestDark
-import ie.griffith.plantlight.ui.theme.Mint
+import ie.griffith.plantlight.data.namesFor
 import ie.griffith.plantlight.ui.theme.PlantLightTheme
-import ie.griffith.plantlight.ui.theme.Surface
-import ie.griffith.plantlight.ui.theme.TextMain
-import ie.griffith.plantlight.ui.theme.TextMuted
-import ie.griffith.plantlight.ui.theme.levelColor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Live light tracking for one saved spot.
  *
- * The layout is Jetpack Compose (same structure as class:
- * ComponentActivity + setContent { PlantLightTheme { Screen } }).
+ * The layout is Jetpack Compose (TrackingScreen.kt, LiveLightGraph.kt), same
+ * structure as class: ComponentActivity + setContent { PlantLightTheme { Screen } }.
  *
  * How the sensor data is used:
  *  1. The light sensor sends lux values to onSensorChanged (we keep the latest one).
- *  2. Every half second a "tick" takes that value. While tracking, it is added
- *     to the session recorder for min / average / max.
+ *  2. Every half second a "tick" takes that value: it is added to the live graph,
+ *     and (while tracking) to the session recorder for min / average / max.
  *  3. The 3-second average decides the live light level, which is compared with
  *     what the spot's best-suited plant needs ("Good" / "Too dark" / "Too bright").
- *  4. Stop ends the session on screen without saving. The live graph is a
- *     placeholder. Back while tracking stays on this screen.
+ *  4. When the user stops, the session and its readings are saved in Room and the
+ *     spot's light level is updated, so its plant suggestions change automatically.
  */
 class TrackingActivity : ComponentActivity(), SensorEventListener {
 
     private lateinit var app: PlantLightApp
     private val viewModel: TrackingViewModel by viewModels()
+
+    // Everything the screen shows. Changing it redraws TrackingScreen.
     private val uiState = mutableStateOf(TrackingUi())
     private val snackbarHostState = SnackbarHostState()
 
@@ -109,12 +74,8 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
     private val averager = LuxAverager()
     private var latestLux: Float? = null
 
-    // While tracking, back stays on this screen so the session is not lost.
-    private val backWhileTracking = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() {
-            // The save or discard dialog is not shown yet.
-        }
-    }
+    // True while a save is running, so a second tap is ignored.
+    private var saving = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,7 +97,11 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
             return
         }
 
-        onBackPressedDispatcher.addCallback(this, backWhileTracking)
+        // Title until the spot name is loaded, and the graph again after a rotation.
+        uiState.value = uiState.value.copy(
+            title = getString(R.string.track_light),
+            points = viewModel.graphPoints.toList()
+        )
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         lightSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
@@ -158,22 +123,16 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
         updateStats()
 
         setContent {
-            val ui by uiState
             PlantLightTheme {
                 TrackingScreen(
-                    ui = ui,
+                    ui = uiState.value,
                     snackbarHostState = snackbarHostState,
                     onBack = { onBackPressedDispatcher.onBackPressed() },
                     onStartStop = {
-                        if (viewModel.isTracking) {
-                            // Stop ends the session on screen. It is not saved yet.
-                            viewModel.isTracking = false
-                            updateButton()
-                            updateStats()
-                        } else {
-                            startTracking()
-                        }
-                    }
+                        if (viewModel.isTracking) stopAndSave() else startTracking()
+                    },
+                    onSaveAndLeave = { stopAndSave(finishAfter = true) },
+                    onDiscardAndLeave = { discardAndLeave() }
                 )
             }
         }
@@ -182,6 +141,8 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
             // Load the spot and the plant it is best suited for.
             val loaded = app.database.spotDao().getById(spotId)
             if (loaded == null) {
+                // The spot was deleted or the ID is wrong: tell the user and leave.
+                Toast.makeText(this@TrackingActivity, R.string.error_missing_spot, Toast.LENGTH_SHORT).show()
                 finish()
                 return@launch
             }
@@ -236,9 +197,10 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
      */
     private fun tick() {
         val lux = latestLux ?: return
-        // Keep the points so the live graph can use them later.
+        // The ViewModel keeps the points, so the graph survives a rotation.
         viewModel.graphPoints.addLast(lux)
-        while (viewModel.graphPoints.size > 120) viewModel.graphPoints.removeFirst()
+        while (viewModel.graphPoints.size > MAX_GRAPH_POINTS) viewModel.graphPoints.removeFirst()
+        uiState.value = uiState.value.copy(points = viewModel.graphPoints.toList())
 
         if (viewModel.isTracking) {
             viewModel.recorder.add(lux)
@@ -282,17 +244,26 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
         updateStats()
     }
 
-    /** Saves the session summary + one reading per second, then updates the spot. */
+    /**
+     * Saves the session summary + one reading per second, then updates the spot.
+     * The recorder is only cleared after the save has worked. If it fails, the
+     * readings are kept and the user can tap Stop and save again.
+     */
     private fun stopAndSave(finishAfter: Boolean = false) {
-        // Not called from the Stop button yet.
+        // Ignore a second tap while the first save is still running.
+        if (saving) return
         val recorder = viewModel.recorder
-        val currentSpot = spot ?: return
-        if (recorder.count < MIN_SAMPLES) {
-            lifecycleScope.launch {
-                snackbarHostState.showSnackbar(getString(R.string.track_too_short))
-            }
+        val currentSpot = spot
+        if (currentSpot == null) {
+            showMessage(R.string.track_save_failed)
             return
         }
+        if (recorder.count < MIN_SAMPLES) {
+            showMessage(R.string.track_too_short)
+            return
+        }
+
+        // Copy the values now, the recorder keeps running until the save works.
         val average = recorder.averageLux
         val level = LightClassifier.classify(average)
         val session = TrackingSession(
@@ -306,58 +277,76 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
             lightLevel = level.storageKey
         )
         val samples = recorder.savedSamples.toList()
+        // The spot now uses the tracked average, so Spot Details shows
+        // new plant suggestions automatically (Room Flow).
+        val updated = currentSpot.copy(
+            averageLux = average,
+            lightLevel = level.storageKey,
+            isManual = false
+        )
 
-        viewModel.isTracking = false
-        recorder.reset()
-        updateButton()
-        updateStats()
-
+        saving = true
         lifecycleScope.launch {
-            val db = app.database
-            val sessionId = db.sessionDao().insert(session)
-            db.readingDao().insertAll(samples.map { (time, lux) ->
-                LightReading(spotId = currentSpot.id, lux = lux, timestamp = time, sessionId = sessionId)
-            })
-            // The spot now uses the tracked average, so Spot Details shows
-            // new plant suggestions automatically (Room Flow).
-            val updated = currentSpot.copy(
-                averageLux = average,
-                lightLevel = level.storageKey,
-                isManual = false
-            )
-            db.spotDao().update(updated)
+            val newTarget = try {
+                val db = app.database
+                // One transaction: if a step fails, nothing is half saved.
+                db.withTransaction {
+                    val sessionId = db.sessionDao().insert(session)
+                    db.readingDao().insertAll(samples.map { (time, lux) ->
+                        LightReading(spotId = currentSpot.id, lux = lux, timestamp = time, sessionId = sessionId)
+                    })
+                    db.spotDao().update(updated)
+                    // Reload the target plant so the live Good / Too dark / Too bright
+                    // status matches the light level that was just saved.
+                    db.plantDao().getByLightNeed(updated.lightLevel).firstOrNull()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Keep the readings so the user can try again.
+                Log.e("TrackingActivity", "Saving the session failed", e)
+                showMessage(R.string.track_save_failed)
+                return@launch
+            } finally {
+                saving = false
+            }
+
+            // The save worked, so it is safe to clear the session now.
             spot = updated
-            // Reload the target plant so the live Good / Too dark / Too bright
-            // status matches the light level that was just saved.
-            targetPlant = db.plantDao().getByLightNeed(updated.lightLevel).firstOrNull()
-            snackbarHostState.showSnackbar(
-                getString(R.string.track_saved, SettingsRepository.format(average, unit), level.label)
+            targetPlant = newTarget
+            viewModel.isTracking = false
+            viewModel.recorder.reset()
+            updateButton()
+            updateStats()
+
+            val message = getString(
+                R.string.track_saved, SettingsRepository.format(average, unit), level.label
             )
-            if (finishAfter) finish()
+            if (finishAfter) {
+                Toast.makeText(this@TrackingActivity, message, Toast.LENGTH_LONG).show()
+                finish()
+            } else {
+                snackbarHostState.showSnackbar(message)
+            }
         }
     }
 
-    private fun askSaveOrDiscard() {
-        // Not called from the back press yet.
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.leave_tracking_title)
-            .setMessage(R.string.leave_tracking_message)
-            .setPositiveButton(R.string.save) { _, _ ->
-                stopAndSave(finishAfter = true)
-            }
-            .setNegativeButton(R.string.discard) { _, _ ->
-                viewModel.isTracking = false
-                viewModel.recorder.reset()
-                finish()
-            }
-            .setNeutralButton(R.string.cancel, null)
-            .show()
+    /** Throws the session away (the Discard button in the back dialog) and leaves. */
+    private fun discardAndLeave() {
+        viewModel.isTracking = false
+        viewModel.recorder.reset()
+        finish()
+    }
+
+    private fun showMessage(messageRes: Int) {
+        lifecycleScope.launch {
+            snackbarHostState.showSnackbar(getString(messageRes))
+        }
     }
 
     private fun updateButton() {
         val tracking = viewModel.isTracking
         uiState.value = uiState.value.copy(tracking = tracking)
-        backWhileTracking.isEnabled = tracking
         // Keep the screen on while tracking so the session is not interrupted.
         if (tracking) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -388,227 +377,5 @@ class TrackingActivity : ComponentActivity(), SensorEventListener {
         private const val SAMPLE_EVERY_MS = 500L
         /** 10 samples x 0.5 s = at least 5 seconds of data before saving. */
         private const val MIN_SAMPLES = 10
-    }
-}
-
-/** Values shown on the Track light layout. */
-data class TrackingUi(
-    val title: String = "Track light",
-    val noSensor: Boolean = false,
-    val liveLux: String = "",
-    val liveLevel: String = "",
-    val showLevel: Boolean = false,
-    val level: LightLevel? = null,
-    val status: String = "",
-    val livePlants: String = "",
-    val minText: String = "",
-    val avgText: String = "",
-    val maxText: String = "",
-    val elapsed: String = "",
-    val tracking: Boolean = false,
-    val startEnabled: Boolean = true
-)
-
-@Composable
-fun TrackingScreen(
-    ui: TrackingUi,
-    snackbarHostState: SnackbarHostState,
-    onBack: () -> Unit,
-    onStartStop: () -> Unit
-) {
-    PlantLightScaffold(
-        title = ui.title,
-        onBack = onBack,
-        snackbarHostState = snackbarHostState
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp)
-        ) {
-            if (ui.noSensor) {
-                Text(
-                    text = stringResource(R.string.no_sensor_tracking),
-                    color = ForestDark,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Mint, RoundedCornerShape(8.dp))
-                        .padding(12.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Surface),
-                shape = RoundedCornerShape(16.dp),
-                elevation = CardDefaults.cardElevation(0.dp),
-                border = BorderStroke(1.dp, CardStroke)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = stringResource(R.string.live_now),
-                        color = TextMuted,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = ui.liveLux,
-                            color = TextMain,
-                            style = MaterialTheme.typography.headlineMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (ui.showLevel) {
-                            val badgeColor = ui.level?.let { levelColor(it) } ?: Forest
-                            Text(
-                                text = ui.liveLevel,
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(badgeColor)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                    if (ui.status.isNotEmpty()) {
-                        Text(
-                            text = ui.status,
-                            color = ForestDark,
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp)
-                    .height(180.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Surface)
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.live_graph_placeholder),
-                    color = TextMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-            ) {
-                Text(
-                    text = ui.minText,
-                    color = TextMain,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = ui.avgText,
-                    color = TextMain,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = ui.maxText,
-                    color = TextMain,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Text(
-                text = ui.elapsed,
-                color = TextMuted,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-            )
-
-            if (ui.livePlants.isNotEmpty()) {
-                Text(
-                    text = ui.livePlants,
-                    color = TextMain,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                )
-            }
-
-            Button(
-                onClick = onStartStop,
-                enabled = ui.startEnabled,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp)
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Forest,
-                    contentColor = Color.White
-                )
-            ) {
-                Text(
-                    text = stringResource(
-                        if (ui.tracking) R.string.stop_and_save else R.string.start_tracking
-                    )
-                )
-            }
-
-            Text(
-                text = stringResource(R.string.track_hint),
-                color = TextMuted,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 16.dp)
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun TrackingScreenPreview() {
-    PlantLightTheme {
-        TrackingScreen(
-            ui = TrackingUi(
-                title = "Track light: Kitchen",
-                liveLux = "640 lux",
-                liveLevel = "Medium light",
-                showLevel = true,
-                level = LightLevel.MEDIUM,
-                status = "Good for Spider Plant",
-                livePlants = "Right now this spot suits medium plants: Spider Plant, Monstera",
-                minText = "Min\n410 lux",
-                avgText = "Average\n640 lux",
-                maxText = "Max\n900 lux",
-                elapsed = "Not tracking yet. The graph shows the live light."
-            ),
-            snackbarHostState = SnackbarHostState(),
-            onBack = {},
-            onStartStop = {}
-        )
     }
 }

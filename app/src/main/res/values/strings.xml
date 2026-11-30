@@ -73,6 +73,7 @@ Measure a place in your home and save it.</string>
     <string name="live_suits">Right now this spot suits %1$s plants: %2$s</string>
     <string name="track_too_short">Track for at least 5 seconds before saving.</string>
     <string name="track_saved">Saved. Average %1$s, so this spot is now %2$s light.</string>
+    <string name="track_save_failed">Could not save the session. Your readings are kept, so tap Stop and save to try again.</string>
     <string name="leave_tracking_title">Stop tracking?</string>
     <string name="leave_tracking_message">Save this session to the spot, or discard it?</string>
     <string name="save">Save</string>
