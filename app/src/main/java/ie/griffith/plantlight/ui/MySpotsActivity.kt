@@ -1,75 +1,320 @@
 package ie.griffith.plantlight.ui
 
+import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.view.View
-import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.snackbar.Snackbar
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ie.griffith.plantlight.PlantLightApp
 import ie.griffith.plantlight.PlantLightIntents
 import ie.griffith.plantlight.R
+import ie.griffith.plantlight.data.LightLevel
 import ie.griffith.plantlight.data.LightUnit
+import ie.griffith.plantlight.data.SettingsRepository
 import ie.griffith.plantlight.data.Spot
-import ie.griffith.plantlight.databinding.ActivityMySpotsBinding
-import kotlinx.coroutines.flow.combine
+import ie.griffith.plantlight.ui.theme.CardStroke
+import ie.griffith.plantlight.ui.theme.Cream
+import ie.griffith.plantlight.ui.theme.Danger
+import ie.griffith.plantlight.ui.theme.Forest
+import ie.griffith.plantlight.ui.theme.ForestMid
+import ie.griffith.plantlight.ui.theme.Mint
+import ie.griffith.plantlight.ui.theme.PlantLightTheme
+import ie.griffith.plantlight.ui.theme.Surface
+import ie.griffith.plantlight.ui.theme.TextMain
+import ie.griffith.plantlight.ui.theme.TextMuted
+import ie.griffith.plantlight.ui.theme.levelColor
 import kotlinx.coroutines.launch
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
 
 /**
- * Second screen: a list of saved spots. Tapping a row opens Spot Details
- * with an explicit Intent that carries the spot ID.
+ * Second screen (Jetpack Compose): a list of saved spots.
+ * Tapping a row opens Spot Details with an explicit Intent that carries the spot ID.
+ *
+ * Structure follows class: ComponentActivity + setContent { PlantLightTheme { Screen } }
+ * (Tutorial One / Tutorial Six).
  */
-class MySpotsActivity : AppCompatActivity() {
-
-    private lateinit var binding: ActivityMySpotsBinding
-    private lateinit var app: PlantLightApp
-    private lateinit var adapter: SpotAdapter
-    private var unit: LightUnit = LightUnit.LUX
+class MySpotsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMySpotsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        app = application as PlantLightApp
-
-        binding.toolbar.setNavigationOnClickListener { finish() }
-
-        adapter = SpotAdapter(
-            unitProvider = { unit },
-            onOpen = { spot ->
-                startActivity(PlantLightIntents.spotDetails(this, spot.id))
-            },
-            onDelete = { spot -> confirmDelete(spot) }
+        // Keep the toolbar below the status bar (Milestone 1 feedback).
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
         )
-        binding.list.layoutManager = LinearLayoutManager(this)
-        binding.list.adapter = adapter
+        val app = application as PlantLightApp
+        setContent {
+            PlantLightTheme {
+                MySpotsScreen(
+                    app = app,
+                    onOpen = { spot ->
+                        // Explicit Intent, same pattern as Lecture 5.
+                        startActivity(PlantLightIntents.spotDetails(this, spot.id))
+                    },
+                    onBack = { finish() }
+                )
+            }
+        }
+    }
+}
 
-        lifecycleScope.launch {
-            combine(app.database.spotDao().observeAll(), app.settings.units) { spots, newUnit ->
-                unit = newUnit
-                spots
-            }.collect { spots ->
-                adapter.submitList(spots)
-                val empty = spots.isEmpty()
-                binding.empty.visibility = if (empty) View.VISIBLE else View.GONE
-                binding.list.visibility = if (empty) View.GONE else View.VISIBLE
+@Composable
+fun MySpotsScreen(
+    app: PlantLightApp,
+    onOpen: (Spot) -> Unit,
+    onBack: () -> Unit
+) {
+    // Room Flow is the Compose equivalent of reading the database in onResume
+    // (Tutorial Six used SQLite and mutableStateOf).
+    val spots by app.database.spotDao().observeAll()
+        .collectAsStateWithLifecycle(emptyList())
+    val unit by app.settings.units
+        .collectAsStateWithLifecycle(LightUnit.LUX)
+    // remember + mutableStateOf, read with .value, as in Lecture 5.
+    val pendingDelete = remember { mutableStateOf<Spot?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val deletedMessage = stringResource(R.string.spot_deleted)
+
+    PlantLightScaffold(
+        title = stringResource(R.string.my_spots),
+        onBack = onBack,
+        snackbarHostState = snackbarHostState
+    ) { padding ->
+        if (spots.isEmpty()) {
+            EmptySpots(Modifier.fillMaxSize().padding(padding))
+        } else {
+            // LazyColumn only composes the rows on screen (Lecture 6).
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Cream)
+                    .padding(padding),
+                contentPadding = PaddingValues(12.dp)
+            ) {
+                items(spots, key = { it.id }) { spot ->
+                    SpotRow(
+                        spot = spot,
+                        unit = unit,
+                        onOpen = { onOpen(spot) },
+                        onDelete = { pendingDelete.value = spot }
+                    )
+                }
             }
         }
     }
 
-    private fun confirmDelete(spot: Spot) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.delete_spot_title)
-            .setMessage(getString(R.string.delete_spot_message, spot.name))
-            .setPositiveButton(R.string.delete) { _, _ ->
-                lifecycleScope.launch {
-                    app.photos.delete(spot.photoPath)
-                    app.database.spotDao().delete(spot)
-                    Snackbar.make(binding.root, R.string.spot_deleted, Snackbar.LENGTH_SHORT).show()
+    val spotToDelete = pendingDelete.value
+    if (spotToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete.value = null },
+            title = { Text(stringResource(R.string.delete_spot_title)) },
+            text = { Text(stringResource(R.string.delete_spot_message, spotToDelete.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete.value = null
+                        scope.launch {
+                            app.photos.delete(spotToDelete.photoPath)
+                            app.database.spotDao().delete(spotToDelete)
+                            snackbarHostState.showSnackbar(deletedMessage)
+                        }
+                    }
+                ) { Text(stringResource(R.string.delete), color = Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete.value = null }) {
+                    Text(stringResource(R.string.cancel))
                 }
             }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        )
+    }
+}
+
+@Composable
+fun EmptySpots(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_leaf),
+            contentDescription = null,
+            tint = ForestMid,
+            modifier = Modifier.size(72.dp)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.empty_spots),
+            color = TextMuted
+        )
+    }
+}
+
+@Composable
+fun SpotRow(
+    spot: Spot,
+    unit: LightUnit,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val level = LightLevel.fromStorage(spot.lightLevel)
+    val dateFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    val reading = if (spot.isManual) {
+        stringResource(R.string.reading_manual_short)
+    } else {
+        SettingsRepository.format(spot.averageLux, unit)
+    }
+    val meta = stringResource(R.string.spot_meta, reading, dateFormat.format(Date(spot.createdAt)))
+    val photo = remember(spot.photoPath) {
+        spot.photoPath?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(6.dp)
+            .clickable(onClick = onOpen),
+        colors = CardDefaults.cardColors(containerColor = Surface),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(1.dp),
+        border = BorderStroke(1.dp, CardStroke)
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Mint)
+                    .border(1.dp, CardStroke, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (photo != null) {
+                    Image(
+                        bitmap = photo.asImageBitmap(),
+                        contentDescription = stringResource(R.string.photo_of_spot),
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_leaf),
+                        contentDescription = stringResource(R.string.photo_of_spot),
+                        tint = Forest,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(spot.name, color = TextMain, style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.level_light, level.label),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(levelColor(level))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(meta, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_delete),
+                    contentDescription = stringResource(R.string.delete_content_description),
+                    tint = Danger
+                )
+            }
+        }
+    }
+}
+
+// Previews, as in Tutorial Two, so the Design / Split editor can show the UI
+// without running the app.
+@Preview(showBackground = true)
+@Composable
+fun EmptySpotsPreview() {
+    PlantLightTheme {
+        EmptySpots(modifier = Modifier.fillMaxWidth().height(300.dp))
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun SpotRowPreview() {
+    PlantLightTheme {
+        SpotRow(
+            spot = Spot(
+                id = 1,
+                name = "Kitchen windowsill",
+                lightLevel = "MEDIUM",
+                averageLux = 640f,
+                isManual = false,
+                createdAt = 1_762_000_000_000L,
+                photoPath = null
+            ),
+            unit = LightUnit.LUX,
+            onOpen = {},
+            onDelete = {}
+        )
     }
 }
