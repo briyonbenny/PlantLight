@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AppCompatActivity
@@ -24,6 +25,7 @@ import ie.griffith.plantlight.data.PlantCatalog
 import ie.griffith.plantlight.data.Spot
 import ie.griffith.plantlight.data.namesFor
 import ie.griffith.plantlight.databinding.ActivityMeasureBinding
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -161,28 +163,35 @@ class MeasureActivity : AppCompatActivity(), SensorEventListener {
 
         hideKeyboard()
         lifecycleScope.launch {
-            val now = System.currentTimeMillis()
-            val id = app.database.spotDao().insert(
-                Spot(
-                    name = name,
-                    lightLevel = level.storageKey,
-                    averageLux = lux,
-                    isManual = manual,
-                    createdAt = now
+            try {
+                val now = System.currentTimeMillis()
+                val id = app.database.spotDao().insert(
+                    Spot(
+                        name = name,
+                        lightLevel = level.storageKey,
+                        averageLux = lux,
+                        isManual = manual,
+                        createdAt = now
+                    )
                 )
-            )
-            if (!manual && lux != null) {
-                app.database.readingDao().insert(
-                    LightReading(spotId = id, lux = lux, timestamp = now)
-                )
-            }
-            binding.inputName.setText("")
-            Snackbar.make(binding.root, getString(R.string.spot_saved, name), Snackbar.LENGTH_LONG)
-                .setAction(R.string.view) {
-                    // Explicit intent: the new spot's ID is passed to Spot Details.
-                    startActivity(PlantLightIntents.spotDetails(this@MeasureActivity, id))
+                if (!manual && lux != null) {
+                    app.database.readingDao().insert(
+                        LightReading(spotId = id, lux = lux, timestamp = now)
+                    )
                 }
-                .show()
+                binding.inputName.setText("")
+                Snackbar.make(binding.root, getString(R.string.spot_saved, name), Snackbar.LENGTH_LONG)
+                    .setAction(R.string.view) {
+                        // Explicit intent: the new spot's ID is passed to Spot Details.
+                        startActivity(PlantLightIntents.spotDetails(this@MeasureActivity, id))
+                    }
+                    .show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MeasureActivity", "Saving the spot failed", e)
+                Snackbar.make(binding.root, R.string.could_not_save_spot, Snackbar.LENGTH_SHORT).show()
+            }
         }
     }
 

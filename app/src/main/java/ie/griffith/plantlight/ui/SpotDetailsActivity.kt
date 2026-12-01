@@ -3,6 +3,7 @@ package ie.griffith.plantlight.ui
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +20,7 @@ import ie.griffith.plantlight.data.SettingsRepository
 import ie.griffith.plantlight.data.Spot
 import ie.griffith.plantlight.data.TrackingSession
 import ie.griffith.plantlight.databinding.ActivitySpotDetailsBinding
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -52,8 +54,15 @@ class SpotDetailsActivity : AppCompatActivity() {
             return@registerForActivityResult
         }
         lifecycleScope.launch {
-            app.photos.delete(spot.photoPath)
-            app.database.spotDao().update(spot.copy(photoPath = file.absolutePath))
+            try {
+                app.photos.delete(spot.photoPath)
+                app.database.spotDao().update(spot.copy(photoPath = file.absolutePath))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("SpotDetailsActivity", "Saving the photo failed", e)
+                Toast.makeText(this@SpotDetailsActivity, R.string.could_not_save_photo, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -210,9 +219,16 @@ class SpotDetailsActivity : AppCompatActivity() {
             .setMessage(getString(R.string.delete_spot_message, spot.name))
             .setPositiveButton(R.string.delete) { _, _ ->
                 lifecycleScope.launch {
-                    app.photos.delete(spot.photoPath)
-                    app.database.spotDao().delete(spot)
-                    finish()
+                    try {
+                        app.photos.delete(spot.photoPath)
+                        app.database.spotDao().delete(spot)
+                        finish()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e("SpotDetailsActivity", "Deleting the spot failed", e)
+                        Toast.makeText(this@SpotDetailsActivity, R.string.could_not_delete_spot, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             .setNegativeButton(R.string.cancel, null)

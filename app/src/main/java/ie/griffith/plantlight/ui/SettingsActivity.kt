@@ -1,6 +1,7 @@
 package ie.griffith.plantlight.ui
 
 import android.os.Bundle
+import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -9,6 +10,7 @@ import ie.griffith.plantlight.PlantLightApp
 import ie.griffith.plantlight.R
 import ie.griffith.plantlight.data.LightUnit
 import ie.griffith.plantlight.databinding.ActivitySettingsBinding
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
@@ -40,7 +42,16 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.radioGroup.setOnCheckedChangeListener { _, checkedId ->
             val unit = if (checkedId == R.id.radio_fc) LightUnit.FOOT_CANDLE else LightUnit.LUX
-            lifecycleScope.launch { app.settings.setUnits(unit) }
+            lifecycleScope.launch {
+                try {
+                    app.settings.setUnits(unit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("SettingsActivity", "Saving the setting failed", e)
+                    Snackbar.make(binding.root, R.string.could_not_save_setting, Snackbar.LENGTH_SHORT).show()
+                }
+            }
         }
 
         binding.buttonClear.setOnClickListener { confirmClear() }
@@ -51,10 +62,17 @@ class SettingsActivity : AppCompatActivity() {
             .setMessage(R.string.clear_data_message)
             .setPositiveButton(R.string.clear) { _, _ ->
                 lifecycleScope.launch {
-                    File(filesDir, "photos").listFiles()?.forEach { it.delete() }
-                    app.database.spotDao().deleteAll()
-                    app.database.readingDao().deleteAll()
-                    Snackbar.make(binding.root, R.string.data_cleared, Snackbar.LENGTH_SHORT).show()
+                    try {
+                        File(filesDir, "photos").listFiles()?.forEach { it.delete() }
+                        app.database.spotDao().deleteAll()
+                        app.database.readingDao().deleteAll()
+                        Snackbar.make(binding.root, R.string.data_cleared, Snackbar.LENGTH_SHORT).show()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e("SettingsActivity", "Clearing saved data failed", e)
+                        Snackbar.make(binding.root, R.string.could_not_clear_data, Snackbar.LENGTH_SHORT).show()
+                    }
                 }
             }
             .setNegativeButton(R.string.cancel, null)

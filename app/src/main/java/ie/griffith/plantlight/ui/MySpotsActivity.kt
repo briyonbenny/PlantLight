@@ -2,6 +2,7 @@ package ie.griffith.plantlight.ui
 
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -69,6 +70,7 @@ import ie.griffith.plantlight.ui.theme.Surface
 import ie.griffith.plantlight.ui.theme.TextMain
 import ie.griffith.plantlight.ui.theme.TextMuted
 import ie.griffith.plantlight.ui.theme.levelColor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.DateFormat
@@ -126,6 +128,7 @@ fun MySpotsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val deletedMessage = stringResource(R.string.spot_deleted)
+    val deleteFailedMessage = stringResource(R.string.could_not_delete_spot)
 
     PlantLightScaffold(
         title = stringResource(R.string.my_spots),
@@ -166,9 +169,16 @@ fun MySpotsScreen(
                     onClick = {
                         pendingDelete.value = null
                         scope.launch {
-                            app.photos.delete(spotToDelete.photoPath)
-                            app.database.spotDao().delete(spotToDelete)
-                            snackbarHostState.showSnackbar(deletedMessage)
+                            try {
+                                app.photos.delete(spotToDelete.photoPath)
+                                app.database.spotDao().delete(spotToDelete)
+                                snackbarHostState.showSnackbar(deletedMessage)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.e("MySpotsActivity", "Deleting the spot failed", e)
+                                snackbarHostState.showSnackbar(deleteFailedMessage)
+                            }
                         }
                     }
                 ) { Text(stringResource(R.string.delete), color = Danger) }

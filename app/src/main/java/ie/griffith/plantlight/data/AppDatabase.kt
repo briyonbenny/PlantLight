@@ -1,11 +1,13 @@
 package ie.griffith.plantlight.data
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -67,8 +69,14 @@ abstract class AppDatabase : RoomDatabase() {
 
         private fun seedPlantsIfNeeded(db: AppDatabase) {
             CoroutineScope(Dispatchers.IO).launch {
-                if (db.plantDao().count() == 0) {
-                    db.plantDao().insertAll(PlantCatalog.ALL)
+                try {
+                    if (db.plantDao().count() == 0) {
+                        db.plantDao().insertAll(PlantCatalog.ALL)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("AppDatabase", "Seeding the plant list failed", e)
                 }
             }
         }

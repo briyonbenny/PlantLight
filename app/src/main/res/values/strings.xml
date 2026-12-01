@@ -14,6 +14,7 @@
     <string name="error_name_required">Please give this spot a name</string>
     <string name="error_wait_for_reading">Wait a moment for the light reading to settle</string>
     <string name="spot_saved">Saved %1$s</string>
+    <string name="could_not_save_spot">Could not save the spot. Please try again.</string>
     <string name="view">View</string>
     <string name="empty_spots">No spots yet.
 Measure a place in your home and save it.</string>
@@ -36,6 +37,7 @@ Measure a place in your home and save it.</string>
     <string name="delete_spot_title">Delete this spot?</string>
     <string name="delete_spot_message">“%1$s” and its photo will be removed from this device.</string>
     <string name="spot_deleted">Spot deleted</string>
+    <string name="could_not_delete_spot">Could not delete the spot. Please try again.</string>
     <string name="error_missing_spot">That spot could not be opened.</string>
     <string name="units_title">Light units</string>
     <string name="units_lux">Lux (lx)</string>
@@ -46,6 +48,8 @@ Measure a place in your home and save it.</string>
     <string name="clear_data_message">This removes every saved spot and photo from this device. The built-in plant list is kept.</string>
     <string name="clear">Clear</string>
     <string name="data_cleared">Saved data cleared</string>
+    <string name="could_not_clear_data">Could not clear saved data. Please try again.</string>
+    <string name="could_not_save_setting">Could not save the setting. Please try again.</string>
     <string name="add_photo_hint">Add a photo of the spot</string>
     <string name="delete_content_description">Delete spot</string>
 
@@ -87,4 +91,5 @@ Avg %3$s  (min %4$s, max %5$s)  ·  %6$s</string>
     <string name="reading_stable">Reading is stable</string>
     <string name="measure_suits">Good here: %1$s</string>
     <string name="camera_unavailable">No camera app found on this device.</string>
+    <string name="could_not_save_photo">Could not save the photo. Please try again.</string>
 </resources>
