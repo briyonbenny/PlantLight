@@ -13,7 +13,6 @@ import ie.griffith.plantlight.databinding.ActivitySettingsBinding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * Optional settings: display units and a button to clear all saved data.
@@ -63,9 +62,10 @@ class SettingsActivity : AppCompatActivity() {
             .setPositiveButton(R.string.clear) { _, _ ->
                 lifecycleScope.launch {
                     try {
-                        File(filesDir, "photos").listFiles()?.forEach { it.delete() }
+                        // Remove the rows first, so they cannot point at a missing file.
                         app.database.spotDao().deleteAll()
                         app.database.readingDao().deleteAll()
+                        app.photos.clearAll()
                         Snackbar.make(binding.root, R.string.data_cleared, Snackbar.LENGTH_SHORT).show()
                     } catch (e: CancellationException) {
                         throw e

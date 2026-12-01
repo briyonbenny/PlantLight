@@ -170,8 +170,9 @@ fun MySpotsScreen(
                         pendingDelete.value = null
                         scope.launch {
                             try {
-                                app.photos.delete(spotToDelete.photoPath)
+                                // Remove the row first, so it cannot point at a missing file.
                                 app.database.spotDao().delete(spotToDelete)
+                                app.photos.delete(spotToDelete.photoPath)
                                 snackbarHostState.showSnackbar(deletedMessage)
                             } catch (e: CancellationException) {
                                 throw e

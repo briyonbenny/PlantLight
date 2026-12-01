@@ -2,6 +2,7 @@ package ie.griffith.plantlight.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -29,6 +30,19 @@ class PhotoStore(private val context: Context) {
 
     fun delete(path: String?) {
         if (path.isNullOrBlank()) return
-        runCatching { File(path).delete() }
+        val file = File(path)
+        try {
+            if (file.exists() && !file.delete()) {
+                Log.w("PhotoStore", "Could not delete the photo file")
+            }
+        } catch (e: Exception) {
+            Log.e("PhotoStore", "Could not delete the photo file", e)
+        }
+    }
+
+    fun clearAll() {
+        photosDir.listFiles()?.forEach { file ->
+            delete(file.absolutePath)
+        }
     }
 }

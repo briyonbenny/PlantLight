@@ -220,8 +220,9 @@ class SpotDetailsActivity : AppCompatActivity() {
             .setPositiveButton(R.string.delete) { _, _ ->
                 lifecycleScope.launch {
                     try {
-                        app.photos.delete(spot.photoPath)
+                        // Remove the row first, so it cannot point at a missing file.
                         app.database.spotDao().delete(spot)
+                        app.photos.delete(spot.photoPath)
                         finish()
                     } catch (e: CancellationException) {
                         throw e
