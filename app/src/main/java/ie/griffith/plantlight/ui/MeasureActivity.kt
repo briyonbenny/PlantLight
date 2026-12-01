@@ -11,6 +11,7 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.room.withTransaction
 import com.google.android.material.chip.Chip
 import com.google.android.material.snackbar.Snackbar
 import ie.griffith.plantlight.PlantLightApp
@@ -165,19 +166,24 @@ class MeasureActivity : AppCompatActivity(), SensorEventListener {
         lifecycleScope.launch {
             try {
                 val now = System.currentTimeMillis()
-                val id = app.database.spotDao().insert(
-                    Spot(
-                        name = name,
-                        lightLevel = level.storageKey,
-                        averageLux = lux,
-                        isManual = manual,
-                        createdAt = now
+                val db = app.database
+                // One transaction: if a step fails, nothing is half saved.
+                val id = db.withTransaction {
+                    val spotId = db.spotDao().insert(
+                        Spot(
+                            name = name,
+                            lightLevel = level.storageKey,
+                            averageLux = lux,
+                            isManual = manual,
+                            createdAt = now
+                        )
                     )
-                )
-                if (!manual && lux != null) {
-                    app.database.readingDao().insert(
-                        LightReading(spotId = id, lux = lux, timestamp = now)
-                    )
+                    if (!manual && lux != null) {
+                        db.readingDao().insert(
+                            LightReading(spotId = spotId, lux = lux, timestamp = now)
+                        )
+                    }
+                    spotId
                 }
                 binding.inputName.setText("")
                 Snackbar.make(binding.root, getString(R.string.spot_saved, name), Snackbar.LENGTH_LONG)
