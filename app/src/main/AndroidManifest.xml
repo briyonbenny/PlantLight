@@ -16,6 +16,7 @@
         </intent>
     </queries>
 
+    <!-- Spots and photos stay on this phone: cloud backup is off, and a device-to-device transfer will not copy them. -->
     <application
         android:name=".PlantLightApp"
         android:allowBackup="false"
