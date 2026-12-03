@@ -21,9 +21,11 @@ import ie.griffith.plantlight.data.Spot
 import ie.griffith.plantlight.data.TrackingSession
 import ie.griffith.plantlight.databinding.ActivitySpotDetailsBinding
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -206,10 +208,24 @@ class SpotDetailsActivity : AppCompatActivity() {
 
     private fun shareSpot() {
         val spot = currentSpot ?: return
-        val photoUri = spot.photoPath
-            ?.takeIf { File(it).exists() }
-            ?.let { app.photos.uriForPath(it) }
-        startActivity(PlantLightIntents.shareSpot(spot, currentPlants, photoUri, unit))
+        val photoPath = spot.photoPath?.takeIf { File(it).exists() }
+        if (photoPath == null) {
+            startActivity(PlantLightIntents.shareSpot(spot, currentPlants, null, unit))
+            return
+        }
+        lifecycleScope.launch {
+            try {
+                val photoUri = withContext(Dispatchers.IO) {
+                    app.photos.copyForShare(photoPath)
+                }
+                startActivity(PlantLightIntents.shareSpot(spot, currentPlants, photoUri, unit))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("SpotDetailsActivity", "Preparing the share photo failed", e)
+                Toast.makeText(this@SpotDetailsActivity, R.string.could_not_share_photo, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun confirmDelete() {

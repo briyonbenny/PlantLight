@@ -1,20 +1,29 @@
 package ie.griffith.plantlight.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.IOException
 
 /**
  * Photos of saved spots live in the app's private files directory.
  * They are never uploaded and are exposed to the camera / share sheet
- * only through a FileProvider URI.
+ * only through a FileProvider URI. Shared copies are re-encoded so
+ * location metadata is not included.
  */
 class PhotoStore(private val context: Context) {
 
     private val photosDir: File
         get() = File(context.filesDir, "photos").apply { mkdirs() }
+
+    private val shareDir: File
+        get() = File(context.cacheDir, "share").apply { mkdirs() }
 
     fun newPhotoFile(): File =
         File(photosDir, "spot_${System.currentTimeMillis()}.jpg")
@@ -27,6 +36,26 @@ class PhotoStore(private val context: Context) {
         )
 
     fun uriForPath(path: String): Uri = uriFor(File(path))
+
+    /**
+     * Writes one JPEG in cache for the share sheet, with no EXIF
+     * (so no location). The picture is rotated first so it still
+     * looks the right way up. Call this off the main thread.
+     */
+    fun copyForShare(path: String): Uri {
+        val original = File(path)
+        val orientation = readOrientation(original)
+        val decoded = BitmapFactory.decodeFile(original.absolutePath)
+            ?: throw IOException("Could not read the photo")
+        val picture = rotate(decoded, orientation)
+        val dest = File(shareDir, "share.jpg")
+        dest.outputStream().use { out ->
+            if (!picture.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                throw IOException("Could not write the share photo")
+            }
+        }
+        return uriFor(dest)
+    }
 
     fun delete(path: String?) {
         if (path.isNullOrBlank()) return
@@ -44,5 +73,29 @@ class PhotoStore(private val context: Context) {
         photosDir.listFiles()?.forEach { file ->
             delete(file.absolutePath)
         }
+    }
+
+    private fun readOrientation(file: File): Int {
+        return try {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (e: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+    }
+
+    private fun rotate(bitmap: Bitmap, orientation: Int): Bitmap {
+        val degrees = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> return bitmap
+        }
+        val matrix = Matrix().apply { postRotate(degrees) }
+        return Bitmap.createBitmap(
+            bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true
+        )
     }
 }

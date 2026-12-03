@@ -91,5 +91,6 @@ Avg %3$s  (min %4$s, max %5$s)  ·  %6$s</string>
     <string name="reading_stable">Reading is stable</string>
     <string name="measure_suits">Good here: %1$s</string>
     <string name="camera_unavailable">No camera app found on this device.</string>
+    <string name="could_not_share_photo">Could not prepare the photo to share. Please try again.</string>
     <string name="could_not_save_photo">Could not save the photo. Please try again.</string>
 </resources>
