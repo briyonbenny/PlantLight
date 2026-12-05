@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -44,6 +45,7 @@ class MeasureActivity : AppCompatActivity(), SensorEventListener {
     private var latestLevel: LightLevel = LightLevel.MEDIUM
     private var unit: LightUnit = LightUnit.LUX
     private var hasSensor: Boolean = false
+    private var lastUiUpdate = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,6 +104,7 @@ class MeasureActivity : AppCompatActivity(), SensorEventListener {
         if (hasSensor) {
             averager.reset()
             latestAverage = null
+            lastUiUpdate = 0L
             sensorManager?.registerListener(
                 this,
                 lightSensor,
@@ -123,6 +126,12 @@ class MeasureActivity : AppCompatActivity(), SensorEventListener {
         val average = averager.add(lux)
         latestAverage = average
         latestLevel = LightClassifier.classify(average)
+
+        // The sensor can report many times a second, so redraw at most every 200 ms.
+        // The average above still uses every reading, so saving is not affected.
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastUiUpdate < UI_UPDATE_MS) return
+        lastUiUpdate = now
         binding.gauge.setReading(average, latestLevel, true, unit)
 
         // Milestone 2: tell the user to hold still until the reading settles,
@@ -213,5 +222,9 @@ class MeasureActivity : AppCompatActivity(), SensorEventListener {
     private fun hideKeyboard() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(binding.inputName.windowToken, 0)
+    }
+
+    companion object {
+        private const val UI_UPDATE_MS = 200L
     }
 }

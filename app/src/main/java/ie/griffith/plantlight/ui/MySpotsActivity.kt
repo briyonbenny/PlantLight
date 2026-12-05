@@ -1,6 +1,5 @@
 package ie.griffith.plantlight.ui
 
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -37,14 +36,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -55,13 +58,15 @@ import ie.griffith.plantlight.PlantLightIntents
 import ie.griffith.plantlight.R
 import ie.griffith.plantlight.data.LightLevel
 import ie.griffith.plantlight.data.LightUnit
+import ie.griffith.plantlight.data.PhotoStore
 import ie.griffith.plantlight.data.SettingsRepository
 import ie.griffith.plantlight.data.Spot
 import ie.griffith.plantlight.ui.theme.PlantLightTheme
 import ie.griffith.plantlight.ui.theme.levelColor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -197,6 +202,27 @@ fun EmptySpots(modifier: Modifier = Modifier) {
     }
 }
 
+private val ThumbSize = 56.dp
+
+/**
+ * Loads a spot's thumbnail off the main thread.
+ * The value is null while it loads, or if the photo is missing.
+ */
+@Composable
+fun rememberThumbnail(path: String?, sizePx: Int): ImageBitmap? {
+    val context = LocalContext.current.applicationContext
+    val thumbnail = produceState<ImageBitmap?>(initialValue = null, path, sizePx) {
+        value = if (path == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                PhotoStore(context).loadThumbnail(path, sizePx)?.asImageBitmap()
+            }
+        }
+    }
+    return thumbnail.value
+}
+
 @Composable
 fun SpotRow(
     spot: Spot,
@@ -213,9 +239,9 @@ fun SpotRow(
         SettingsRepository.format(spot.averageLux, unit)
     }
     val meta = stringResource(R.string.spot_meta, reading, dateFormat.format(Date(spot.createdAt)))
-    val photo = remember(spot.photoPath) {
-        spot.photoPath?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
-    }
+    // The leaf icon shows while the thumbnail loads, or if the photo file is missing.
+    val thumbPx = with(LocalDensity.current) { ThumbSize.roundToPx() }
+    val photo = rememberThumbnail(spot.photoPath, thumbPx)
     val colors = MaterialTheme.colorScheme
 
     Card(
@@ -234,7 +260,7 @@ fun SpotRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(ThumbSize)
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.primaryContainer)
                     .border(1.dp, colors.outline, RoundedCornerShape(12.dp)),
@@ -242,7 +268,7 @@ fun SpotRow(
             ) {
                 if (photo != null) {
                     Image(
-                        bitmap = photo.asImageBitmap(),
+                        bitmap = photo,
                         contentDescription = stringResource(R.string.photo_of_spot),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop

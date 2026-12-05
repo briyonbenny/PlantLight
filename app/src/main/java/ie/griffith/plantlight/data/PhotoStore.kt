@@ -57,6 +57,40 @@ class PhotoStore(private val context: Context) {
         return uriFor(dest)
     }
 
+    /**
+     * Loads a small copy of a photo for the list thumbnails. Only about
+     * [sizePx] pixels are decoded, so a big camera photo does not fill
+     * memory. Returns null if the file is missing or cannot be read.
+     * Call this off the main thread.
+     */
+    fun loadThumbnail(path: String, sizePx: Int): Bitmap? {
+        val file = File(path)
+        if (!file.exists()) return null
+        return try {
+            // First pass only reads the picture size, the second decodes it smaller.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, sizePx)
+            }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
+            rotate(decoded, readOrientation(file))
+        } catch (e: Exception) {
+            Log.e("PhotoStore", "Could not load the thumbnail", e)
+            null
+        }
+    }
+
+    // Biggest power of two that still leaves both sides at least targetPx.
+    private fun sampleSizeFor(width: Int, height: Int, targetPx: Int): Int {
+        var sample = 1
+        while (width / (sample * 2) >= targetPx && height / (sample * 2) >= targetPx) {
+            sample *= 2
+        }
+        return sample
+    }
+
     fun delete(path: String?) {
         if (path.isNullOrBlank()) return
         val file = File(path)
