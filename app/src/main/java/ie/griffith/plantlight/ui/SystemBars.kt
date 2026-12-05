@@ -19,16 +19,21 @@ import androidx.core.view.updatePadding
  *  2. grow the toolbar by the status bar height and push its content down,
  *  3. pad the bottom of the screen by the navigation bar (or keyboard) height.
  *
- * Call this once in onCreate, after setContentView.
+ * Call this once in onCreate. Compose screens use the activity-only
+ * overload; XML screens use the View overload after setContentView.
  */
 object SystemBars {
 
-    fun setUp(activity: ComponentActivity, root: View, toolbar: View) {
+    fun setUp(activity: ComponentActivity) {
         activity.enableEdgeToEdge(
             // Light icons on our dark green toolbar.
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
+    }
+
+    fun setUp(activity: ComponentActivity, root: View, toolbar: View) {
+        setUp(activity)
 
         val toolbarHeight = toolbar.layoutParams.height
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->

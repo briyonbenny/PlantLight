@@ -3,6 +3,7 @@ package ie.griffith.plantlight.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,9 +23,7 @@ import androidx.compose.ui.unit.sp
 import ie.griffith.plantlight.R
 import ie.griffith.plantlight.data.LightClassifier
 import ie.griffith.plantlight.data.LightLevel
-import ie.griffith.plantlight.ui.theme.ForestDark
 import ie.griffith.plantlight.ui.theme.PlantLightTheme
-import ie.griffith.plantlight.ui.theme.TextMuted
 import ie.griffith.plantlight.ui.theme.levelColor
 import kotlin.math.log10
 
@@ -34,9 +33,11 @@ const val MAX_GRAPH_POINTS = 120
 /** Live line graph of the light readings, drawn on a Canvas. */
 @Composable
 fun LiveLightGraph(points: List<Float>, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     val textMeasurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(color = TextMuted, fontSize = 11.sp)
-    val description = stringResource(R.string.track_light)
+    val labelStyle = TextStyle(color = colors.onSurfaceVariant, fontSize = 11.sp)
+    val lineColor = colors.primary
+    val description = stringResource(R.string.live_graph_placeholder)
 
     Canvas(modifier = modifier.semantics { contentDescription = description }) {
         val w = size.width
@@ -91,7 +92,7 @@ fun LiveLightGraph(points: List<Float>, modifier: Modifier = Modifier) {
         }
         drawPath(
             path = path,
-            color = ForestDark,
+            color = lineColor,
             style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round)
         )
     }

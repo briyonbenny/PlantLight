@@ -37,15 +37,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ie.griffith.plantlight.R
 import ie.griffith.plantlight.data.LightLevel
-import ie.griffith.plantlight.ui.theme.CardStroke
-import ie.griffith.plantlight.ui.theme.Danger
-import ie.griffith.plantlight.ui.theme.Forest
-import ie.griffith.plantlight.ui.theme.ForestDark
-import ie.griffith.plantlight.ui.theme.Mint
 import ie.griffith.plantlight.ui.theme.PlantLightTheme
-import ie.griffith.plantlight.ui.theme.Surface
-import ie.griffith.plantlight.ui.theme.TextMain
-import ie.griffith.plantlight.ui.theme.TextMuted
 import ie.griffith.plantlight.ui.theme.levelColor
 
 data class TrackingUi(
@@ -77,6 +69,7 @@ fun TrackingScreen(
     onDiscardAndLeave: () -> Unit
 ) {
     val showLeaveDialog = remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
 
     // While tracking, back asks "save or discard?" instead of leaving.
     BackHandler(enabled = ui.tracking) {
@@ -98,11 +91,11 @@ fun TrackingScreen(
             if (ui.noSensor) {
                 Text(
                     text = stringResource(R.string.no_sensor_tracking),
-                    color = ForestDark,
+                    color = colors.onPrimaryContainer,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Mint, RoundedCornerShape(8.dp))
+                        .background(colors.primaryContainer, RoundedCornerShape(8.dp))
                         .padding(12.dp)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -110,15 +103,15 @@ fun TrackingScreen(
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Surface),
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
                 shape = RoundedCornerShape(16.dp),
                 elevation = CardDefaults.cardElevation(0.dp),
-                border = BorderStroke(1.dp, CardStroke)
+                border = BorderStroke(1.dp, colors.outline)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         text = stringResource(R.string.live_now),
-                        color = TextMuted,
+                        color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.labelLarge
                     )
                     Row(
@@ -127,12 +120,12 @@ fun TrackingScreen(
                     ) {
                         Text(
                             text = ui.liveLux,
-                            color = TextMain,
+                            color = colors.onSurface,
                             style = MaterialTheme.typography.headlineMedium,
                             modifier = Modifier.weight(1f)
                         )
                         if (ui.showLevel) {
-                            val badgeColor = ui.level?.let { levelColor(it) } ?: Forest
+                            val badgeColor = ui.level?.let { levelColor(it) } ?: colors.primary
                             Text(
                                 text = ui.liveLevel,
                                 color = Color.White,
@@ -147,7 +140,7 @@ fun TrackingScreen(
                     if (ui.status.isNotEmpty()) {
                         Text(
                             text = ui.status,
-                            color = ForestDark,
+                            color = colors.onSurface,
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.padding(top = 8.dp)
                         )
@@ -163,13 +156,13 @@ fun TrackingScreen(
                         .padding(top = 16.dp)
                         .height(180.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Surface)
+                        .background(colors.surface)
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = stringResource(R.string.live_graph_placeholder),
-                        color = TextMuted,
+                        text = stringResource(R.string.waiting_for_sensor),
+                        color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
@@ -182,7 +175,7 @@ fun TrackingScreen(
                         .padding(top = 16.dp)
                         .height(180.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Surface)
+                        .background(colors.surface)
                 )
             }
 
@@ -193,14 +186,14 @@ fun TrackingScreen(
             ) {
                 Text(
                     text = ui.minText,
-                    color = TextMain,
+                    color = colors.onBackground,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = ui.avgText,
-                    color = TextMain,
+                    color = colors.onBackground,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
@@ -208,7 +201,7 @@ fun TrackingScreen(
                 )
                 Text(
                     text = ui.maxText,
-                    color = TextMain,
+                    color = colors.onBackground,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f)
@@ -217,7 +210,7 @@ fun TrackingScreen(
 
             Text(
                 text = ui.elapsed,
-                color = TextMuted,
+                color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -228,7 +221,7 @@ fun TrackingScreen(
             if (ui.livePlants.isNotEmpty()) {
                 Text(
                     text = ui.livePlants,
-                    color = TextMain,
+                    color = colors.onBackground,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -245,8 +238,8 @@ fun TrackingScreen(
                     .height(56.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Forest,
-                    contentColor = Color.White
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary
                 )
             ) {
                 Text(
@@ -258,7 +251,7 @@ fun TrackingScreen(
 
             Text(
                 text = stringResource(R.string.track_hint),
-                color = TextMuted,
+                color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -287,7 +280,7 @@ fun TrackingScreen(
                             showLeaveDialog.value = false
                             onDiscardAndLeave()
                         }
-                    ) { Text(stringResource(R.string.discard), color = Danger) }
+                    ) { Text(stringResource(R.string.discard), color = colors.error) }
                     TextButton(onClick = { showLeaveDialog.value = false }) {
                         Text(stringResource(R.string.cancel))
                     }

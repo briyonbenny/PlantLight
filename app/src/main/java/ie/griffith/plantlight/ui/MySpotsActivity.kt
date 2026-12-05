@@ -4,9 +4,7 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,16 +57,7 @@ import ie.griffith.plantlight.data.LightLevel
 import ie.griffith.plantlight.data.LightUnit
 import ie.griffith.plantlight.data.SettingsRepository
 import ie.griffith.plantlight.data.Spot
-import ie.griffith.plantlight.ui.theme.CardStroke
-import ie.griffith.plantlight.ui.theme.Cream
-import ie.griffith.plantlight.ui.theme.Danger
-import ie.griffith.plantlight.ui.theme.Forest
-import ie.griffith.plantlight.ui.theme.ForestMid
-import ie.griffith.plantlight.ui.theme.Mint
 import ie.griffith.plantlight.ui.theme.PlantLightTheme
-import ie.griffith.plantlight.ui.theme.Surface
-import ie.griffith.plantlight.ui.theme.TextMain
-import ie.griffith.plantlight.ui.theme.TextMuted
 import ie.griffith.plantlight.ui.theme.levelColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -88,13 +77,7 @@ class MySpotsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Keep the toolbar below the status bar (Milestone 1 feedback).
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT
-            )
-        )
+        SystemBars.setUp(this)
         val app = application as PlantLightApp
         setContent {
             PlantLightTheme {
@@ -142,7 +125,6 @@ fun MySpotsScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Cream)
                     .padding(padding),
                 contentPadding = PaddingValues(12.dp)
             ) {
@@ -182,7 +164,7 @@ fun MySpotsScreen(
                             }
                         }
                     }
-                ) { Text(stringResource(R.string.delete), color = Danger) }
+                ) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete.value = null }) {
@@ -195,6 +177,7 @@ fun MySpotsScreen(
 
 @Composable
 fun EmptySpots(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier = modifier.padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -203,13 +186,13 @@ fun EmptySpots(modifier: Modifier = Modifier) {
         Icon(
             painter = painterResource(R.drawable.ic_leaf),
             contentDescription = null,
-            tint = ForestMid,
+            tint = colors.primary,
             modifier = Modifier.size(72.dp)
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = stringResource(R.string.empty_spots),
-            color = TextMuted
+            color = colors.onSurfaceVariant
         )
     }
 }
@@ -233,16 +216,17 @@ fun SpotRow(
     val photo = remember(spot.photoPath) {
         spot.photoPath?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
     }
+    val colors = MaterialTheme.colorScheme
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .padding(6.dp)
             .clickable(onClick = onOpen),
-        colors = CardDefaults.cardColors(containerColor = Surface),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(1.dp),
-        border = BorderStroke(1.dp, CardStroke)
+        border = BorderStroke(1.dp, colors.outline)
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -252,8 +236,8 @@ fun SpotRow(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Mint)
-                    .border(1.dp, CardStroke, RoundedCornerShape(12.dp)),
+                    .background(colors.primaryContainer)
+                    .border(1.dp, colors.outline, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (photo != null) {
@@ -267,14 +251,14 @@ fun SpotRow(
                     Icon(
                         painter = painterResource(R.drawable.ic_leaf),
                         contentDescription = stringResource(R.string.photo_of_spot),
-                        tint = Forest,
+                        tint = colors.onPrimaryContainer,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(spot.name, color = TextMain, style = MaterialTheme.typography.titleMedium)
+                Text(spot.name, color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.level_light, level.label),
@@ -286,13 +270,13 @@ fun SpotRow(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(meta, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                Text(meta, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             IconButton(onClick = onDelete) {
                 Icon(
                     painter = painterResource(R.drawable.ic_delete),
                     contentDescription = stringResource(R.string.delete_content_description),
-                    tint = Danger
+                    tint = colors.error
                 )
             }
         }
