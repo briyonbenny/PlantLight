@@ -99,12 +99,14 @@ class LightGaugeView @JvmOverloads constructor(
         val desired = (width * 0.72f).toInt().coerceAtLeast(
             (220 * resources.displayMetrics.density).toInt()
         )
-        setMeasuredDimension(width, desired)
+        // Landscape is very wide, so keep the gauge to half the screen height.
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.5f).toInt()
+        setMeasuredDimension(width, minOf(desired, maxHeight))
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val stroke = width * 0.055f
+        val stroke = min(width.toFloat(), height / 0.72f) * 0.055f
         trackPaint.strokeWidth = stroke
         segmentPaint.strokeWidth = stroke * 0.92f
         needlePaint.strokeWidth = stroke * 0.28f
